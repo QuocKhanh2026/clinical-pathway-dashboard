@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clinical Pathway Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --blue-dark:#1a5276;
+      --blue:#2471a3;
+      --purple-dark:#6c3483;
+      --purple:#7d3c98;
+      --red:#e74c3c;
+      --orange:#f39c12;
+      --green:#27ae60;
+      --border:#d5d8dc;
+      --total:#f9e79f;
+      --bg:#f4f7fa;
+      --text:#222;
+      --shadow:0 8px 24px rgba(26,82,118,.10);
+    }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Arial, Helvetica, sans-serif; background:var(--bg); color:var(--text); }
+    .app { width:min(100%, 1920px); margin:0 auto; padding:18px 22px 28px; }
+    .topbar { background:linear-gradient(135deg, var(--blue-dark), #123f5b); color:#fff; border-radius:12px; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:18px; box-shadow:var(--shadow); }
+    .title h1 { margin:0; font-size:24px; letter-spacing:.2px; }
+    .title p { margin:6px 0 0; opacity:.9; font-size:13px; }
+    .upload-wrap { text-align:right; min-width:330px; }
+    .upload-btn { display:inline-flex; align-items:center; gap:8px; background:var(--purple-dark); color:#fff; border:none; border-radius:8px; padding:11px 15px; font-size:14px; font-weight:700; cursor:pointer; box-shadow:0 4px 12px rgba(0,0,0,.16); }
+    .upload-btn:hover { filter:brightness(1.08); }
+    #fileInput { display:none; }
+    .file-meta { margin-top:7px; font-size:12px; color:#edf6ff; min-height:16px; }
+    .filters { margin-top:14px; background:#fff; border:1px solid var(--border); border-radius:12px; padding:13px; display:grid; grid-template-columns: repeat(4, minmax(160px, 1fr)) 150px; gap:12px; align-items:end; box-shadow:var(--shadow); }
+    .field label { display:block; color:#506271; font-size:12px; font-weight:700; margin:0 0 6px; }
+    .field select, .searchbox input { width:100%; height:38px; border:1px solid var(--border); border-radius:7px; padding:0 10px; background:#fff; font-size:13px; outline:none; }
+    .field select:focus, .searchbox input:focus { border-color:var(--blue); box-shadow:0 0 0 3px rgba(36,113,163,.13); }
+    .reset-btn { height:38px; border:0; border-radius:7px; background:#6b7c8a; color:#fff; font-weight:700; cursor:pointer; }
+    .reset-btn:hover { filter:brightness(1.05); }
+    .kpis { display:grid; grid-template-columns:repeat(3, 1fr); gap:14px; margin-top:14px; }
+    .card { border-radius:12px; padding:18px 20px; color:#fff; min-height:116px; display:flex; flex-direction:column; justify-content:center; box-shadow:var(--shadow); }
+    .card:nth-child(1) { background:var(--blue-dark); }
+    .card:nth-child(2) { background:var(--purple-dark); }
+    .card:nth-child(3) { background:#7d3c98; }
+    .kpi-value { font-size:38px; line-height:1; font-weight:800; letter-spacing:.3px; }
+    .kpi-label { margin-top:10px; font-size:14px; opacity:.92; font-weight:700; }
+    .chart-card { margin-top:14px; background:#fff; border:1px solid var(--border); border-radius:12px; padding:16px 18px 12px; box-shadow:var(--shadow); }
+    .section-head { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-bottom:10px; }
+    .section-head h2 { margin:0; font-size:18px; color:var(--blue-dark); }
+    .hint { color:#697986; font-size:12px; }
+    .chart-box { height:360px; }
+    .table-panel { margin-top:14px; background:#fff; border:1px solid var(--border); border-radius:12px; padding:14px; box-shadow:var(--shadow); }
+    .table-toolbar { display:flex; justify-content:space-between; align-items:center; gap:14px; margin-bottom:12px; }
+    .searchbox { width:min(460px, 100%); }
+    .summary-text { font-size:13px; color:#526575; font-weight:700; }
+    .table-wrap { width:100%; overflow:auto; border:1px solid var(--border); border-radius:8px; }
+    table { border-collapse:collapse; width:100%; min-width:1460px; table-layout:fixed; font-size:12px; }
+    th, td { border:1px solid var(--border); padding:5px 6px; vertical-align:middle; background:#fff; }
+    thead th { color:#fff; font-weight:800; text-align:center; position:sticky; top:0; z-index:3; cursor:pointer; user-select:none; }
+    thead th.header-blue { background:var(--blue-dark); }
+    thead th.header-purple { background:var(--purple-dark); }
+    thead th .weight { display:block; font-size:12px; line-height:1.1; margin-bottom:4px; color:#fff; font-weight:900; }
+    thead th .name { display:block; line-height:1.15; }
+    tbody tr:nth-child(even) td:not(.specialty-cell):not(.coe-cell):not(.count-cell) { background:#f7f8fa; }
+    .specialty-cell { text-align:center; font-size:20px; font-weight:800; }
+    .specialty-cell.san { color:var(--blue-dark); background:#eef6fb; }
+    .specialty-cell.phu { color:var(--purple); background:#f5eef8; }
+    .coe-cell { color:var(--blue); font-weight:800; background:#fbfdff; }
+    .count-cell { text-align:center; font-size:18px; font-weight:800; background:#fff; }
+    .pathway-cell { line-height:1.25; }
+    .owner-cell { white-space:nowrap; }
+    .progress-cell, .stage-cell { text-align:center; white-space:nowrap; }
+    .dot { display:inline-block; width:14px; height:14px; border-radius:50%; margin-right:6px; vertical-align:-2px; border:1px solid rgba(0,0,0,.18); }
+    .dot.red { background:var(--red); }
+    .dot.orange { background:var(--orange); }
+    .dot.green { background:var(--green); }
+    .progress-mini { display:inline-block; width:66px; height:7px; margin-left:7px; background:#e8eef3; border-radius:6px; overflow:hidden; vertical-align:1px; }
+    .progress-fill { display:block; height:100%; border-radius:6px; }
+    .progress-fill.red { background:var(--red); }
+    .progress-fill.orange { background:var(--orange); }
+    .progress-fill.green { background:var(--green); }
+    tfoot td { background:var(--total) !important; font-weight:900; color:#111; font-size:14px; }
+    .total-label { text-align:left; }
+    .total-count { text-align:center; font-size:18px; }
+    .sort-indicator { font-size:10px; opacity:.8; margin-left:4px; }
+    .empty { text-align:center; padding:28px; color:#697986; font-weight:700; }
+    @media (max-width:1366px) {
+      .app { padding:12px; }
+      .filters { grid-template-columns:repeat(2, 1fr); }
+      .kpis { grid-template-columns:1fr; }
+      .topbar { align-items:flex-start; flex-direction:column; }
+      .upload-wrap { text-align:left; min-width:auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="title">
+        <h1>Clinical Pathway Dashboard</h1>
+        <p>Theo dõi tiến độ xây dựng CPW theo Chuyên khoa / COE</p>
+      </div>
+      <div class="upload-wrap">
+        <label class="upload-btn" for="fileInput">📂 Tải lên file Excel (.xlsx)</label>
+        <input id="fileInput" type="file" accept=".xlsx,.xls" />
+        <div class="file-meta" id="fileMeta">Đang dùng dữ liệu mẫu từ file Excel đã cung cấp</div>
+      </div>
+    </header>
+
+    <section class="filters">
+      <div class="field"><label>CHUYÊN KHOA</label><select id="specialtyFilter"></select></div>
+      <div class="field"><label>COE</label><select id="coeFilter"></select></div>
+      <div class="field"><label>NGƯỜI PHỤ TRÁCH</label><select id="ownerFilter"></select></div>
+      <div class="field"><label>TIẾN ĐỘ</label><select id="statusFilter"><option value="all">Tất cả</option><option value="not-started">Chưa bắt đầu (0%)</option><option value="in-progress">Đang triển khai (1–99%)</option><option value="completed">Hoàn thành (100%)</option></select></div>
+      <button class="reset-btn" id="resetBtn">Xóa bộ lọc</button>
+    </section>
+
+    <section class="kpis">
+      <div class="card"><div class="kpi-value" id="kpiTotal">0</div><div class="kpi-label">Tổng số CPW theo bộ lọc hiện tại</div></div>
+      <div class="card"><div class="kpi-value" id="kpiSan">0</div><div class="kpi-label">Số CPW thuộc Sản Khoa</div></div>
+      <div class="card"><div class="kpi-value" id="kpiPhu">0</div><div class="kpi-label">Số CPW thuộc Phụ Khoa</div></div>
+    </section>
+
+    <section class="chart-card">
+      <div class="section-head">
+        <h2>Tiến độ trung bình theo COE</h2>
+        <div class="hint">Bar ngang, sắp xếp giảm dần, cập nhật realtime</div>
+      </div>
+      <div class="chart-box"><canvas id="coeChart"></canvas></div>
+    </section>
+
+    <section class="table-panel">
+      <div class="table-toolbar">
+        <div class="searchbox"><input id="searchInput" type="search" placeholder="Tìm tên Clinical Pathway hoặc Bác sĩ..." /></div>
+        <div class="summary-text" id="tableSummary">0 dòng đang hiển thị</div>
+      </div>
+      <div class="table-wrap">
+        <table id="mainTable">
+          <colgroup>
+            <col style="width:115px"><col style="width:285px"><col style="width:95px"><col style="width:390px"><col style="width:130px">
+            <col style="width:122px"><col style="width:92px"><col style="width:118px"><col style="width:112px"><col style="width:110px"><col style="width:130px">
+          </colgroup>
+          <thead>
+            <tr>
+              <th class="header-blue" rowspan="2" data-sort="specialty">CHUYÊN KHOA<span class="sort-indicator"></span></th>
+              <th class="header-blue" rowspan="2" data-sort="coe">COE<span class="sort-indicator"></span></th>
+              <th class="header-blue" rowspan="2" data-sort="cpwCount">SỐ LƯỢNG CPWs<span class="sort-indicator"></span></th>
+              <th class="header-blue" rowspan="2" data-sort="pathway">TÊN CLINICAL PATHWAY<span class="sort-indicator"></span></th>
+              <th class="header-blue" rowspan="2" data-sort="owner">NGƯỜI PHỤ TRÁCH<span class="sort-indicator"></span></th>
+              <th class="header-purple"><span class="weight">20%</span><span class="name">1. BIÊN SOẠN CLINICAL PATHWAY</span></th>
+              <th class="header-purple"><span class="weight">20%</span><span class="name">2. THẨM ĐỊNH</span></th>
+              <th class="header-purple"><span class="weight">20%</span><span class="name">3. TRÌNH KÝ PHÊ DUYỆT</span></th>
+              <th class="header-purple"><span class="weight">20%</span><span class="name">4. TRIỂN KHAI THỬ NGHIỆM</span></th>
+              <th class="header-purple"><span class="weight">20%</span><span class="name">5. THỰC THI GIÁM SÁT</span></th>
+              <th class="header-purple" rowspan="2" data-sort="progress">TIẾN ĐỘ TỪNG CPW<span class="sort-indicator"></span></th>
+            </tr>
+            <tr>
+              <th class="header-purple" data-sort="stage1">%</th>
+              <th class="header-purple" data-sort="stage2">%</th>
+              <th class="header-purple" data-sort="stage3">%</th>
+              <th class="header-purple" data-sort="stage4">%</th>
+              <th class="header-purple" data-sort="stage5">%</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+          <tfoot>
+            <tr>
+              <td colspan="2" class="total-label">Tổng cộng Clinical Pathway</td>
+              <td class="total-count" id="grandTotal">38</td>
+              <td colspan="8"></td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  </div>
+
+<script>
+const SAMPLE_DATA = [{"specialty": "Sản Khoa", "coe": "Tiền sản", "cpwCount": 5, "pathway": "Chọc ối, sinh thiết gai nhau", "owner": "Bs Huy", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Sản Khoa", "coe": "Tiền sản", "cpwCount": 5, "pathway": "Truyền ối", "owner": "Bs Hoàng Minh", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Sản Khoa", "coe": "Tiền sản", "cpwCount": 5, "pathway": "Giảm ối", "owner": "Bs Hoàng Minh", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Sản Khoa", "coe": "Tiền sản", "cpwCount": 5, "pathway": "Sàng lọc và chẩn đoán trước sinh ba tháng đầu thai kì", "owner": "Bs Hồng Khánh", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Sản Khoa", "coe": "Tiền sản", "cpwCount": 5, "pathway": "Sàng lọc và quản lý Thalassemia", "owner": "Bs Thùy An", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Sản Khoa", "coe": "Thai kỳ nguy cơ cao", "cpwCount": 5, "pathway": "ST: Đái tháo đường trong thai kỳ", "owner": "BS Hùng ST", "stage1": 100.0, "stage2": 100.0, "stage3": 100.0, "stage4": 100.0, "stage5": 0.0, "progress": 80.0}, {"specialty": "Sản Khoa", "coe": "Thai kỳ nguy cơ cao", "cpwCount": 5, "pathway": "PN: Tăng huyết áp khi mang thai", "owner": "BS Thảo PN", "stage1": 75.0, "stage2": 25.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 20.0}, {"specialty": "Sản Khoa", "coe": "Thai kỳ nguy cơ cao", "cpwCount": 5, "pathway": "CT: Chuyển dạ sanh non", "owner": "BS Vinh", "stage1": 100.0, "stage2": 25.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 25.0}, {"specialty": "Sản Khoa", "coe": "Thai kỳ nguy cơ cao", "cpwCount": 5, "pathway": "CT: Song thai có hỗ trợ sinh sản", "owner": "BS Vinh", "stage1": 50.0, "stage2": 25.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Sản Khoa", "coe": "Thai kỳ nguy cơ cao", "cpwCount": 5, "pathway": "SĐ: Thai chậm tăng trưởng", "owner": "BS Kết", "stage1": 100.0, "stage2": 25.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 25.0}, {"specialty": "Sản Khoa", "coe": "Giảm đau sau sanh", "cpwCount": 0, "pathway": "0", "owner": "", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Sản Khoa", "coe": "Phục hồi sau sanh", "cpwCount": 0, "pathway": "0", "owner": "", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Sản Khoa", "coe": "Cấp cứu Sản Khoa", "cpwCount": 0, "pathway": "0", "owner": "", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Soi cổ tử cung và Quản lý HPV", "cpwCount": 6, "pathway": "Xử trí tế bào gai/vảy không điển hình, ý nghĩa chưa xác định (ASC-US)", "owner": "BS Kiều, BS Thu", "stage1": 75.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Phụ Khoa", "coe": "Soi cổ tử cung và Quản lý HPV", "cpwCount": 6, "pathway": "Xử trí tế bào tuyến không điển hình (AGC)", "owner": "BS Kiều, BS Thu", "stage1": 75.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Phụ Khoa", "coe": "Soi cổ tử cung và Quản lý HPV", "cpwCount": 6, "pathway": "Xử trí tổn thương nội biểu mô vảy mức độ thấp (LSIL)", "owner": "BS Uyên", "stage1": 75.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Phụ Khoa", "coe": "Soi cổ tử cung và Quản lý HPV", "cpwCount": 6, "pathway": "Xử trí tế bào gai/vảy không điển hình, không loại trừ tổn thương mức độ cao (ASC-H)", "owner": "BS Uyên", "stage1": 75.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Phụ Khoa", "coe": "Soi cổ tử cung và Quản lý HPV", "cpwCount": 6, "pathway": "Xử trí tổn thương nội biểu mô vảy mức độ cao (HSIL)", "owner": "BS Tú Phương", "stage1": 75.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Phụ Khoa", "coe": "Soi cổ tử cung và Quản lý HPV", "cpwCount": 6, "pathway": "ST: Xử trí tân sinh trong biểu mô cổ tử cung (CIN)", "owner": "BS Xuân ST", "stage1": 75.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 15.0}, {"specialty": "Phụ Khoa", "coe": "Tầm soát ung bướu Phụ Khoa", "cpwCount": 3, "pathway": "Ung thư cổ tử cung", "owner": "BS Công/ BS Vô (CT)", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Tầm soát ung bướu Phụ Khoa", "cpwCount": 3, "pathway": "Ung thư buồng trứng", "owner": "BS Trân (PN)", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Tầm soát ung bướu Phụ Khoa", "cpwCount": 3, "pathway": "Ung thư thân tử cung/Nội mạc tử cung", "owner": "BS Hồng ( ST)", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Sàn Chậu & Thẩm Mỹ", "cpwCount": 5, "pathway": "Sa tạng chậu", "owner": "BS Bích", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Phụ Khoa", "coe": "Sàn Chậu & Thẩm Mỹ", "cpwCount": 5, "pathway": "Tiểu không kiểm soát", "owner": "BS Hoàng Dung", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Phụ Khoa", "coe": "Sàn Chậu & Thẩm Mỹ", "cpwCount": 5, "pathway": "Rối loạn chức năng sàn chậu phụ nữ sau sinh", "owner": "BS Tuyền (PN)", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Phụ Khoa", "coe": "Sàn Chậu & Thẩm Mỹ", "cpwCount": 5, "pathway": "Giãn âm đạo", "owner": "BS Uyên (SĐ)", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Phụ Khoa", "coe": "Sàn Chậu & Thẩm Mỹ", "cpwCount": 5, "pathway": "Phì đại môi bé", "owner": "PCST", "stage1": 50.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 10.0}, {"specialty": "Phụ Khoa", "coe": "Phẫu thuật nội soi", "cpwCount": 5, "pathway": "Phẫu thuật nội soi u nang buồng trứng", "owner": "BS Lộc", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Phẫu thuật nội soi", "cpwCount": 5, "pathway": "Phẫu thuật nội soi u xơ tử cung", "owner": "BS Trân", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Phẫu thuật nội soi", "cpwCount": 5, "pathway": "Phẫu thuật nội soi thai ngoài tử cung", "owner": "BS Năng", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Phẫu thuật nội soi", "cpwCount": 5, "pathway": "Phẫu thuật nội soi lạc nội mạc trong cơ tử cung", "owner": "BS Tú Phương", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Phẫu thuật nội soi", "cpwCount": 5, "pathway": "Phẫu thuật nội soi sa tạng chậu", "owner": "BS Tuyền", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Nhũ khoa", "cpwCount": 5, "pathway": "Tầm soát ung thư vú", "owner": "BS Loan", "stage1": 30.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 6.0}, {"specialty": "Phụ Khoa", "coe": "Nhũ khoa", "cpwCount": 5, "pathway": "Đánh giá & chẩn đoán tổn thương vú", "owner": "BS Đan Thanh", "stage1": 30.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 6.0}, {"specialty": "Phụ Khoa", "coe": "Nhũ khoa", "cpwCount": 5, "pathway": "Điều trị ung thư vú đa chuyên khoa", "owner": "BS Lá", "stage1": 30.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 6.0}, {"specialty": "Phụ Khoa", "coe": "Nhũ khoa", "cpwCount": 5, "pathway": "Theo dõi sau điều trị ung thư vú", "owner": "BS Trang", "stage1": 30.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 6.0}, {"specialty": "Phụ Khoa", "coe": "Nhũ khoa", "cpwCount": 5, "pathway": "Bệnh lý vú ở phụ nữ mang thai & cho con bú", "owner": "BS Xuân", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Nội tiết - mãn kinh/Tiền mãn kinh", "cpwCount": 4, "pathway": "Xuất huyết tử cung bất thường (AUB)", "owner": "BS Xuân", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Nội tiết - mãn kinh/Tiền mãn kinh", "cpwCount": 4, "pathway": "Vô kinh thứ phát", "owner": "BS Lá/Bs Uyên", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Nội tiết - mãn kinh/Tiền mãn kinh", "cpwCount": 4, "pathway": "U xơ tử cung - có chỉ định điều trị nội khoa", "owner": "BS Hoa Ni", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Nội tiết - mãn kinh/Tiền mãn kinh", "cpwCount": 4, "pathway": "Liệu pháp nội tiết mãn kinh", "owner": "BS Thiên Trang", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}, {"specialty": "Phụ Khoa", "coe": "Lạc nội mạc tử cung và đau vùng chậu mãn tính", "cpwCount": 0, "pathway": "0", "owner": "", "stage1": 0.0, "stage2": 0.0, "stage3": 0.0, "stage4": 0.0, "stage5": 0.0, "progress": 0.0}];
+const stageKeys = ['stage1','stage2','stage3','stage4','stage5'];
+let allData = normalizeRows(SAMPLE_DATA);
+let filteredData = [];
+let sortState = { key:null, dir:1 };
+let coeChart = null;
+
+const els = {
+  specialtyFilter: document.getElementById('specialtyFilter'),
+  coeFilter: document.getElementById('coeFilter'),
+  ownerFilter: document.getElementById('ownerFilter'),
+  statusFilter: document.getElementById('statusFilter'),
+  resetBtn: document.getElementById('resetBtn'),
+  searchInput: document.getElementById('searchInput'),
+  tbody: document.getElementById('tbody'),
+  kpiTotal: document.getElementById('kpiTotal'),
+  kpiSan: document.getElementById('kpiSan'),
+  kpiPhu: document.getElementById('kpiPhu'),
+  tableSummary: document.getElementById('tableSummary'),
+  grandTotal: document.getElementById('grandTotal'),
+  fileInput: document.getElementById('fileInput'),
+  fileMeta: document.getElementById('fileMeta')
+};
+
+function normalizeRows(rows) {
+  return rows.map(r => {
+    const item = {
+      specialty: clean(r.specialty),
+      coe: clean(r.coe),
+      cpwCount: parseNumber(r.cpwCount),
+      pathway: clean(r.pathway),
+      owner: clean(r.owner),
+      stage1: clampPct(parsePercent(r.stage1)),
+      stage2: clampPct(parsePercent(r.stage2)),
+      stage3: clampPct(parsePercent(r.stage3)),
+      stage4: clampPct(parsePercent(r.stage4)),
+      stage5: clampPct(parsePercent(r.stage5))
+    };
+    item.progress = clampPct(r.progress !== undefined && r.progress !== '' ? parsePercent(r.progress) : calcProgress(item));
+    return item;
+  }).filter(r => r.specialty || r.coe || r.pathway || r.owner);
+}
+function clean(v) { return String(v ?? '').replace(/\s+/g,' ').trim(); }
+function parseNumber(v) { const n = Number(String(v ?? '0').replace(/[^0-9.-]/g,'')); return Number.isFinite(n) ? n : 0; }
+function parsePercent(v) {
+  if (typeof v === 'number') return Math.abs(v) <= 1 && v !== 0 ? v * 100 : v;
+  const s = String(v ?? '').replace('%','').replace(',','.').trim();
+  if (!s) return 0;
+  const n = Number(s.replace(/[^0-9.-]/g,''));
+  return Number.isFinite(n) ? (Math.abs(n) <= 1 && n !== 0 ? n * 100 : n) : 0;
+}
+function clampPct(n) { return Math.max(0, Math.min(100, Number.isFinite(n) ? n : 0)); }
+function calcProgress(r) { return stageKeys.reduce((sum,k)=>sum+(Number(r[k])||0),0) / 5; }
+function isRealCPW(r) { return clean(r.pathway) !== '' && clean(r.pathway) !== '0'; }
+function getStatus(progress) { if (progress === 0) return 'not-started'; if (progress >= 100) return 'completed'; return 'in-progress'; }
+function dotClass(pct) { if (pct === 0) return 'red'; if (pct >= 100) return 'green'; return 'orange'; }
+function barClass(pct) { if (pct < 25) return 'red'; if (pct >= 75) return 'green'; return 'orange'; }
+function fmtPct(v) { return Math.round((Number(v)||0) * 10) / 10 + '%'; }
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>'"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[ch])); }
+
+function uniqueValues(rows, key) { return [...new Set(rows.map(r=>r[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'vi')); }
+function fillSelect(select, values, label='All') {
+  const current = select.value;
+  select.innerHTML = `<option value="all">${label}</option>` + values.map(v=>`<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+  if ([...select.options].some(o=>o.value===current)) select.value = current;
+}
+function initFilters() {
+  fillSelect(els.specialtyFilter, uniqueValues(allData,'specialty'));
+  updateCoeOptions();
+  fillSelect(els.ownerFilter, uniqueValues(allData,'owner'));
+}
+function updateCoeOptions() {
+  const spec = els.specialtyFilter.value;
+  const base = spec && spec !== 'all' ? allData.filter(r=>r.specialty === spec) : allData;
+  fillSelect(els.coeFilter, uniqueValues(base,'coe'));
+}
+
+function applyFilters() {
+  const spec = els.specialtyFilter.value;
+  const coe = els.coeFilter.value;
+  const owner = els.ownerFilter.value;
+  const status = els.statusFilter.value;
+  const q = clean(els.searchInput.value).toLowerCase();
+  filteredData = allData.filter(r => {
+    if (spec !== 'all' && r.specialty !== spec) return false;
+    if (coe !== 'all' && r.coe !== coe) return false;
+    if (owner !== 'all' && r.owner !== owner) return false;
+    if (status !== 'all' && getStatus(r.progress) !== status) return false;
+    if (q && !(r.pathway.toLowerCase().includes(q) || r.owner.toLowerCase().includes(q))) return false;
+    return true;
+  });
+  if (sortState.key) sortRows(filteredData, sortState.key, sortState.dir);
+  renderAll();
+}
+function sortRows(rows, key, dir) {
+  rows.sort((a,b)=>{
+    const va=a[key], vb=b[key];
+    const na=Number(va), nb=Number(vb);
+    let cmp;
+    if (!Number.isNaN(na) && !Number.isNaN(nb) && typeof va !== 'string') cmp = na - nb;
+    else cmp = String(va ?? '').localeCompare(String(vb ?? ''),'vi',{numeric:true});
+    return cmp * dir;
+  });
+}
+
+function renderAll() {
+  renderKpis();
+  renderChart();
+  renderTable();
+  els.grandTotal.textContent = countReal(allData);
+}
+function countReal(rows) { return rows.filter(isRealCPW).length; }
+function renderKpis() {
+  els.kpiTotal.textContent = countReal(filteredData);
+  els.kpiSan.textContent = countReal(filteredData.filter(r=>r.specialty === 'Sản Khoa'));
+  els.kpiPhu.textContent = countReal(filteredData.filter(r=>r.specialty === 'Phụ Khoa'));
+}
+function coeStats(rows) {
+  const map = new Map();
+  rows.filter(isRealCPW).forEach(r=>{
+    if (!map.has(r.coe)) map.set(r.coe, {coe:r.coe, sum:0, count:0});
+    const obj = map.get(r.coe); obj.sum += r.progress; obj.count += 1;
+  });
+  return [...map.values()].map(d=>({coe:d.coe, avg:d.count?d.sum/d.count:0})).sort((a,b)=>b.avg-a.avg);
+}
+function renderChart() {
+  const stats = coeStats(filteredData);
+  const labels = stats.map(d=>d.coe);
+  const values = stats.map(d=>Math.round(d.avg*10)/10);
+  const colors = values.map(()=> '#2471a3');
+  const ctx = document.getElementById('coeChart');
+  const plugin = {
+    id:'barLabels',
+    afterDatasetsDraw(chart) {
+      const {ctx} = chart;
+      ctx.save(); ctx.font = '700 11px Arial'; ctx.fillStyle = '#1a5276'; ctx.textBaseline='middle';
+      chart.getDatasetMeta(0).data.forEach((bar, i)=>{
+        const val = chart.data.datasets[0].data[i];
+        ctx.fillText(val + '%', bar.x + 8, bar.y);
+      });
+      ctx.restore();
+    }
+  };
+  if (coeChart) coeChart.destroy();
+  coeChart = new Chart(ctx, {
+    type:'bar',
+    data:{ labels, datasets:[{ label:'Tiến độ trung bình', data:values, backgroundColor:colors, borderRadius:6, barThickness:22 }] },
+    options:{
+      indexAxis:'y', responsive:true, maintainAspectRatio:false,
+      layout:{ padding:{ right:48 } },
+      plugins:{ legend:{display:false}, tooltip:{ callbacks:{ label:(c)=>` ${c.parsed.x}%` } } },
+      scales:{ x:{ min:0, max:100, ticks:{ callback:v=>v+'%' }, grid:{ color:'#edf1f4' } }, y:{ grid:{ display:false }, ticks:{ font:{ size:11, weight:'700' } } } }
+    },
+    plugins:[plugin]
+  });
+}
+
+function calcRowspans(rows) {
+  const sp = Array(rows.length).fill(0), co = Array(rows.length).fill(0);
+  let i=0;
+  while(i<rows.length) {
+    let j=i+1; while(j<rows.length && rows[j].specialty === rows[i].specialty) j++;
+    sp[i]=j-i;
+    i=j;
+  }
+  i=0;
+  while(i<rows.length) {
+    let j=i+1; while(j<rows.length && rows[j].specialty === rows[i].specialty && rows[j].coe === rows[i].coe) j++;
+    co[i]=j-i;
+    i=j;
+  }
+  return {sp, co};
+}
+function renderStage(pct) { return `<span class="dot ${dotClass(pct)}"></span>${fmtPct(pct)}`; }
+function renderProgress(pct) { const c=barClass(pct); return `<span class="dot ${dotClass(pct)}"></span>${fmtPct(pct)}<span class="progress-mini"><span class="progress-fill ${c}" style="width:${Math.max(0,Math.min(100,pct))}%"></span></span>`; }
+function specialtyClass(name) { return name === 'Sản Khoa' ? 'san' : (name === 'Phụ Khoa' ? 'phu' : ''); }
+function renderTable() {
+  els.tableSummary.textContent = `${filteredData.length} dòng đang hiển thị | ${countReal(filteredData)} CPW thực tế`;
+  if (!filteredData.length) { els.tbody.innerHTML = `<tr><td class="empty" colspan="11">Không có dữ liệu phù hợp với bộ lọc</td></tr>`; return; }
+  const {sp, co} = calcRowspans(filteredData);
+  let html = '';
+  filteredData.forEach((r,i)=>{
+    html += '<tr>';
+    if (sp[i]) html += `<td class="specialty-cell ${specialtyClass(r.specialty)}" rowspan="${sp[i]}">${escapeHtml(r.specialty)}</td>`;
+    if (co[i]) html += `<td class="coe-cell" rowspan="${co[i]}">${escapeHtml(r.coe)}</td><td class="count-cell" rowspan="${co[i]}">${r.cpwCount}</td>`;
+    html += `<td class="pathway-cell">${escapeHtml(r.pathway)}</td>`;
+    html += `<td class="owner-cell">${escapeHtml(r.owner)}</td>`;
+    stageKeys.forEach(k => html += `<td class="stage-cell">${renderStage(r[k])}</td>`);
+    html += `<td class="progress-cell">${renderProgress(r.progress)}</td>`;
+    html += '</tr>';
+  });
+  els.tbody.innerHTML = html;
+}
+
+function parseExcelRows(workbook) {
+  const ws = workbook.Sheets[workbook.SheetNames[0]];
+  const aoa = XLSX.utils.sheet_to_json(ws, { header:1, defval:'', raw:true });
+  let headerIdx = aoa.findIndex(row => row.some(c=>String(c).toUpperCase().includes('CHUYÊN')) && row.some(c=>String(c).toUpperCase().includes('COE')));
+  if (headerIdx < 0) headerIdx = 0;
+  let start = headerIdx + 1;
+  while (start < aoa.length && !rowLooksLikeData(aoa[start])) start++;
+  let lastSpecialty='', lastCoe='', lastCount=0;
+  const parsed = [];
+  for (let i=start; i<aoa.length; i++) {
+    const row = aoa[i];
+    const first = clean(row[0]);
+    const second = clean(row[1]);
+    if (/tổng cộng/i.test(first) || /tổng cộng/i.test(second)) break;
+    if (first) lastSpecialty = first;
+    if (second) lastCoe = second;
+    if (clean(row[2])) lastCount = parseNumber(row[2]);
+    const item = {
+      specialty:lastSpecialty,
+      coe:lastCoe,
+      cpwCount:lastCount,
+      pathway:clean(row[3]),
+      owner:clean(row[4]),
+      stage1:clampPct(parsePercent(row[5])),
+      stage2:clampPct(parsePercent(row[6])),
+      stage3:clampPct(parsePercent(row[7])),
+      stage4:clampPct(parsePercent(row[8])),
+      stage5:clampPct(parsePercent(row[9]))
+    };
+    item.progress = clean(row[10]) ? clampPct(parsePercent(row[10])) : calcProgress(item);
+    if (item.specialty || item.coe || item.pathway || item.owner) parsed.push(item);
+  }
+  return normalizeRows(parsed);
+}
+function rowLooksLikeData(row) {
+  return clean(row[0]) || clean(row[1]) || clean(row[3]) || clean(row[4]) || clean(row[5]) || clean(row[10]);
+}
+
+els.specialtyFilter.addEventListener('change', () => { updateCoeOptions(); applyFilters(); });
+els.coeFilter.addEventListener('change', applyFilters);
+els.ownerFilter.addEventListener('change', applyFilters);
+els.statusFilter.addEventListener('change', applyFilters);
+els.searchInput.addEventListener('input', applyFilters);
+els.resetBtn.addEventListener('click', () => {
+  els.specialtyFilter.value='all'; updateCoeOptions(); els.coeFilter.value='all'; els.ownerFilter.value='all'; els.statusFilter.value='all'; els.searchInput.value=''; sortState={key:null,dir:1}; updateSortIndicators(); applyFilters();
+});
+document.querySelectorAll('th[data-sort]').forEach(th=>{
+  th.addEventListener('click', ()=>{
+    const key = th.dataset.sort;
+    if (sortState.key === key) sortState.dir *= -1; else sortState = {key, dir:1};
+    updateSortIndicators(); applyFilters();
+  });
+});
+function updateSortIndicators() {
+  document.querySelectorAll('.sort-indicator').forEach(s=>s.textContent='');
+  if (sortState.key) {
+    document.querySelectorAll(`th[data-sort="${sortState.key}"] .sort-indicator`).forEach(s=>s.textContent = sortState.dir === 1 ? '▲' : '▼');
+  }
+}
+els.fileInput.addEventListener('change', async (event)=>{
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type:'array', cellDates:false });
+    const parsed = parseExcelRows(wb);
+    if (!parsed.length) throw new Error('Không tìm thấy dòng dữ liệu hợp lệ trong Excel.');
+    allData = parsed;
+    sortState={key:null, dir:1};
+    initFilters();
+    els.statusFilter.value='all'; els.searchInput.value=''; updateSortIndicators(); applyFilters();
+    els.fileMeta.textContent = `${file.name} | Cập nhật: ${new Date().toLocaleString('vi-VN')}`;
+  } catch(err) {
+    alert('Không đọc được file Excel: ' + err.message);
+    console.error(err);
+  } finally { event.target.value=''; }
+});
+
+initFilters();
+applyFilters();
+</script>
+</body>
+</html>
